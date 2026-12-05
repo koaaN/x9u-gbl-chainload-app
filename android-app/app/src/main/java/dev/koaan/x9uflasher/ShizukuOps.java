@@ -23,20 +23,52 @@ import moe.shizuku.server.IShizukuService;
 import rikka.shizuku.Shizuku;
 import rikka.shizuku.ShizukuBinderWrapper;
 
-/** CVE-2026-98260 shell backend for the app's existing restricted workflow. */
+/** Shizuku shell backends for the app's exact-kernel restricted workflows. */
 final class ShizukuOps {
     static final int PERMISSION_REQUEST = 98260;
-    private static final String WORK = "/data/local/tmp/x9u-cve98260";
-    private static final String LAUNCHER = WORK + "/cve98260";
-    private static final String LIBRARY = WORK + "/libcve98260.so";
-    private static final String BROKER = WORK + "/x9u-cve-root-broker.sh";
-    private static final String ROOT_STAGE = WORK + "/x9u-cve-root-stage.sh";
-    private static final String READY = WORK + "/root.ready";
-    private static final String REQUEST = WORK + "/root.request";
-    private static final String RESPONSE = WORK + "/root.response";
-    private static final String PARKED = WORK + "/PARKED";
-    private static final String EXPLOIT_LOG = WORK + "/exploit.log";
-    private static final String FLASH_STAGE = WORK + "/flash-stage";
+
+    private static final class Backend {
+        final boolean shark;
+        final String work;
+        final String launcher;
+        final String library;
+        final String broker;
+        final String rootStage;
+        final String ksudShim;
+        final String ready;
+        final String request;
+        final String response;
+        final String parked;
+        final String exploitLog;
+        final String flashStage;
+        final String id;
+        final String displayName;
+
+        Backend(boolean useShark) {
+            shark = useShark;
+            work = useShark ? "/data/local/tmp/x9u-shark61269"
+                    : "/data/local/tmp/x9u-cve98260";
+            launcher = work + (useShark ? "/shark61269" : "/cve98260");
+            library = useShark ? "" : work + "/libcve98260.so";
+            broker = work + (useShark ? "/x9u-shark-root-broker.sh"
+                    : "/x9u-cve-root-broker.sh");
+            rootStage = work + (useShark ? "/x9u-shark-root-stage.sh"
+                    : "/x9u-cve-root-stage.sh");
+            ksudShim = useShark ? work + "/x9u-shark-ksud-shim.sh" : "";
+            ready = work + "/root.ready";
+            request = work + "/root.request";
+            response = work + "/root.response";
+            parked = work + "/PARKED";
+            exploitLog = work + "/exploit.log";
+            flashStage = work + "/flash-stage";
+            id = useShark ? "shark-en-cve-2026-98260" : "cve-2026-98260";
+            displayName = useShark ? "Shark-en CVE-2026-98260" : "CVE-2026-98260";
+        }
+    }
+
+    private static Backend backend() {
+        return new Backend(RootOps.sharkKernel());
+    }
 
     private ShizukuOps() {
     }
@@ -86,28 +118,29 @@ final class ShizukuOps {
 
     static String enableRoot(Context context) {
         try {
+            Backend b = backend();
             requirePermission();
             RootOps.BrokerResult existing = brokerCommand("PING", 700L);
             if (existing != null && existing.code == 0
                     && existing.log.contains("uid=0")) {
                 return response(true, "Temporary root is already available.", existing.log)
-                        .put("root", true).put("backend", "cve-2026-98260").toString();
+                        .put("root", true).put("backend", b.id).toString();
             }
 
             CommandResult prepare = run(10, null,
-                    "umask 077; mkdir -p " + quote(WORK)
+                    "umask 077; mkdir -p " + quote(b.work)
                             // The exploit produces uid 0 without DAC override capabilities.
                             // It therefore needs explicit write/traverse access to this
                             // shell-owned directory to launch the restricted broker.
-                            + "; chmod 703 " + quote(WORK)
+                            + "; chmod 703 " + quote(b.work)
                             + "; B=$(cat /proc/sys/kernel/random/boot_id); "
-                            + "if [ -f " + quote(PARKED) + " ] && "
-                            + "[ \"$(cat " + quote(PARKED) + ")\" = \"$B\" ]; then "
+                            + "if [ -f " + quote(b.parked) + " ] && "
+                            + "[ \"$(cat " + quote(b.parked) + ")\" = \"$B\" ]; then "
                             + "echo PARKED_SAME_BOOT; exit 73; fi; "
-                            + "rm -f " + quote(PARKED) + " " + quote(READY) + " "
-                            + quote(REQUEST) + " " + quote(RESPONSE) + " "
-                            + quote(EXPLOIT_LOG) + "; mkdir -p " + quote(FLASH_STAGE)
-                            + "; chmod 701 " + quote(FLASH_STAGE));
+                            + "rm -f " + quote(b.parked) + " " + quote(b.ready) + " "
+                            + quote(b.request) + " " + quote(b.response) + " "
+                            + quote(b.exploitLog) + "; mkdir -p " + quote(b.flashStage)
+                            + "; chmod 701 " + quote(b.flashStage));
             if (prepare.exitCode == 73 || prepare.output.contains("PARKED_SAME_BOOT")) {
                 return response(false,
                         "A held timer state exists from this boot. Reboot the phone before retrying.",
@@ -115,34 +148,45 @@ final class ShizukuOps {
                         .toString();
             }
             if (prepare.exitCode != 0) {
-                return response(false, "Could not prepare the CVE workspace.", prepare.output)
+                return response(false, "Could not prepare the exploit workspace.", prepare.output)
                         .put("root", false).toString();
             }
 
             stageRuntime(context);
-            String command = "cd " + quote(WORK)
-                    + "; export CVE_SO=" + quote(LIBRARY)
-                    + " CVE_ROOT_SCRIPT=" + quote(ROOT_STAGE)
-                    + " CVE_PARKED_FILE=" + quote(PARKED)
-                    + " CVE_DISABLE_SELINUX=1; "
-                    + quote(LAUNCHER) + " >" + quote(EXPLOIT_LOG)
+            String environment = b.shark
+                    ? "export PYB110_KSUD=" + quote(b.ksudShim)
+                            + " PYB110_MANAGER_PKG=dev.koaan.x9uflasher"
+                            + " PYB110_KMI=android16-6.12; "
+                    : "export CVE_SO=" + quote(b.library)
+                            + " CVE_ROOT_SCRIPT=" + quote(b.rootStage)
+                            + " CVE_PARKED_FILE=" + quote(b.parked)
+                            + " CVE_DISABLE_SELINUX=1; ";
+            String launcherArgs = b.shark ? " __plant --auto" : "";
+            String retainMarker = b.shark
+                    ? "B=$(cat /proc/sys/kernel/random/boot_id); printf '%s' \"$B\" >"
+                            + quote(b.parked) + "; "
+                    : "";
+            String command = "cd " + quote(b.work) + "; " + environment
+                    + quote(b.launcher) + launcherArgs + " >" + quote(b.exploitLog)
                     + " 2>&1 </dev/null & P=$!; echo $P >launcher.pid; I=0; "
                     + "while [ $I -lt 3000 ]; do "
-                    + "if [ -f " + quote(READY) + " ]; then cat " + quote(EXPLOIT_LOG)
+                    + "if [ -f " + quote(b.ready) + " ]; then " + retainMarker
+                    + "cat " + quote(b.exploitLog)
                     + "; echo ROOT_BROKER_READY; exit 0; fi; "
                     + "B=$(cat /proc/sys/kernel/random/boot_id); "
-                    + "if grep -q '^KSU_CHAIN_HELD$' " + quote(EXPLOIT_LOG)
-                    + " 2>/dev/null; then printf '%s' \"$B\" >" + quote(PARKED)
-                    + "; cat " + quote(EXPLOIT_LOG)
+                    + "if grep -Eq '^(KSU_CHAIN_HELD|FAIL_EXIT=)|holder=t61269-hold' "
+                    + quote(b.exploitLog)
+                    + " 2>/dev/null; then printf '%s' \"$B\" >" + quote(b.parked)
+                    + "; cat " + quote(b.exploitLog)
                     + "; echo PARKED_SAME_BOOT; exit 74; fi; "
-                    + "if [ -f " + quote(PARKED) + " ] && [ \"$(cat " + quote(PARKED)
-                    + ")\" = \"$B\" ]; then cat " + quote(EXPLOIT_LOG)
+                    + "if [ -f " + quote(b.parked) + " ] && [ \"$(cat " + quote(b.parked)
+                    + ")\" = \"$B\" ]; then cat " + quote(b.exploitLog)
                     + "; echo PARKED_SAME_BOOT; exit 74; fi; "
-                    + "if ! kill -0 $P 2>/dev/null; then cat " + quote(EXPLOIT_LOG)
+                    + "if ! kill -0 $P 2>/dev/null; then cat " + quote(b.exploitLog)
                     + "; echo EXPLOIT_EXITED; exit 75; fi; "
                     + "sleep 0.1; I=$((I+1)); done; B=$(cat /proc/sys/kernel/random/boot_id); "
-                    + "printf '%s' \"$B\" >" + quote(PARKED) + "; cat "
-                    + quote(EXPLOIT_LOG) + "; echo PARKED_SAME_BOOT; "
+                    + "printf '%s' \"$B\" >" + quote(b.parked) + "; cat "
+                    + quote(b.exploitLog) + "; echo PARKED_SAME_BOOT; "
                     + "echo EXPLOIT_TIMEOUT; exit 76";
             CommandResult exploit = run(310, null, command);
             RootOps.BrokerResult broker = brokerCommand("PING", 15000L);
@@ -155,14 +199,14 @@ final class ShizukuOps {
                 log = log.isEmpty() ? broker.log : log + "\n" + broker.log;
             }
             return response(ok,
-                    ok ? "Temporary root obtained with CVE-2026-98260."
+                    ok ? "Temporary root obtained with " + b.displayName + "."
                             : parked ? "The exploit retained a held timer state; reboot is required."
                             : "Root was not obtained; nothing was flashed.",
-                    log).put("root", ok).put("backend", "cve-2026-98260")
+                    log).put("root", ok).put("backend", b.id)
                     .put("rebootRequired", parked).put("exploitExit", exploit.exitCode)
                     .toString();
         } catch (Throwable error) {
-            return failure("CVE-2026-98260 temporary-root attempt failed", error);
+            return failure("Temporary-root attempt failed", error);
         }
     }
 
@@ -176,17 +220,17 @@ final class ShizukuOps {
     }
 
     static boolean installReady() {
-        return markerReady(WORK + "/install.ready", "INSTALL_VERIFY_OK");
+        return markerReady(backend().work + "/install.ready", "INSTALL_VERIFY_OK");
     }
 
     static boolean uninstallReady() {
-        return markerReady(WORK + "/uninstall.ready", "UNINSTALL_VERIFY_OK");
+        return markerReady(backend().work + "/uninstall.ready", "UNINSTALL_VERIFY_OK");
     }
 
     static void stagePayload(Context context, String assetName, String expectedHash)
             throws Exception {
         requirePermission();
-        String destination = FLASH_STAGE + "/" + assetName;
+        String destination = backend().flashStage + "/" + assetName;
         try (InputStream input = context.getAssets().open(assetName)) {
             stage(input, destination, "644");
         }
@@ -201,6 +245,7 @@ final class ShizukuOps {
 
     static synchronized RootOps.BrokerResult brokerCommand(String operation, long timeoutMs)
             throws Exception {
+        Backend b = backend();
         if (!("PING".equals(operation) || "FLASH".equals(operation)
                 || "UNINSTALL".equals(operation) || "REBOOT_FASTBOOT".equals(operation)
                 || "STOP".equals(operation))) {
@@ -210,18 +255,18 @@ final class ShizukuOps {
         String token = Long.toHexString(System.nanoTime())
                 + Long.toHexString(Thread.currentThread().getId());
         long loops = Math.max(1L, timeoutMs / 100L);
-        String command = "test -f " + quote(READY) + " || exit 90; "
-                + "rm -f " + quote(RESPONSE) + " " + quote(REQUEST) + "; "
+        String command = "test -f " + quote(b.ready) + " || exit 90; "
+                + "rm -f " + quote(b.response) + " " + quote(b.request) + "; "
                 + "printf '%s\\n%s\\n' " + quote(token) + " " + quote(operation)
                 // The broker is uid 0 without DAC override capabilities, while the
                 // request is shell-owned. It needs read permission but never write
                 // permission; the containing directory supplies broker-side removal.
-                + " >" + quote(REQUEST + ".pending") + "; chmod 604 "
-                + quote(REQUEST + ".pending") + "; mv -f " + quote(REQUEST + ".pending")
-                + " " + quote(REQUEST) + "; I=0; while [ $I -lt " + loops + " ]; do "
-                + "if [ -f " + quote(RESPONSE) + " ] && [ \"$(sed -n '1p' "
-                + quote(RESPONSE) + ")\" = " + quote(token) + " ]; then cat "
-                + quote(RESPONSE) + "; exit 0; fi; sleep 0.1; I=$((I+1)); done; exit 91";
+                + " >" + quote(b.request + ".pending") + "; chmod 604 "
+                + quote(b.request + ".pending") + "; mv -f " + quote(b.request + ".pending")
+                + " " + quote(b.request) + "; I=0; while [ $I -lt " + loops + " ]; do "
+                + "if [ -f " + quote(b.response) + " ] && [ \"$(sed -n '1p' "
+                + quote(b.response) + ")\" = " + quote(token) + " ]; then cat "
+                + quote(b.response) + "; exit 0; fi; sleep 0.1; I=$((I+1)); done; exit 91";
         CommandResult result = run(Math.max(2L, timeoutMs / 1000L + 5L), null, command);
         if (result.exitCode != 0 || result.output.isEmpty()) return null;
         String[] lines = result.output.split("\\n", -1);
@@ -248,20 +293,30 @@ final class ShizukuOps {
     }
 
     private static void stageRuntime(Context context) throws Exception {
-        File library = new File(context.getApplicationInfo().nativeLibraryDir,
-                "libcve98260.so");
-        if (!library.isFile()) throw new IOException("Packaged CVE library is missing.");
-        try (InputStream input = context.getAssets().open("cve98260")) {
-            stage(input, LAUNCHER, "755");
+        Backend b = backend();
+        try (InputStream input = context.getAssets().open(
+                b.shark ? "shark61269" : "cve98260")) {
+            stage(input, b.launcher, "755");
         }
-        try (InputStream input = new FileInputStream(library)) {
-            stage(input, LIBRARY, "644");
+        if (!b.shark) {
+            File library = new File(context.getApplicationInfo().nativeLibraryDir,
+                    "libcve98260.so");
+            if (!library.isFile()) throw new IOException("Packaged CVE library is missing.");
+            try (InputStream input = new FileInputStream(library)) {
+                stage(input, b.library, "644");
+            }
         }
         try (InputStream input = context.getAssets().open("x9u-cve-root-broker.sh")) {
-            stage(input, BROKER, "755");
+            stage(input, b.broker, "755");
         }
-        try (InputStream input = context.getAssets().open("x9u-cve-root-stage.sh")) {
-            stage(input, ROOT_STAGE, "755");
+        try (InputStream input = context.getAssets().open(
+                b.shark ? "x9u-shark-root-stage.sh" : "x9u-cve-root-stage.sh")) {
+            stage(input, b.rootStage, "755");
+        }
+        if (b.shark) {
+            try (InputStream input = context.getAssets().open("x9u-shark-ksud-shim.sh")) {
+                stage(input, b.ksudShim, "755");
+            }
         }
     }
 
@@ -272,8 +327,9 @@ final class ShizukuOps {
         }
     }
 
-    static String checkCve98260(Context context) {
+    static String checkExploit(Context context) {
         try {
+            Backend b = backend();
             if (!Shizuku.pingBinder()) {
                 return response(false, "Shizuku is not running.", "").toString();
             }
@@ -281,42 +337,52 @@ final class ShizukuOps {
                 return response(false, "Grant Shizuku permission first.", "").toString();
             }
 
-            File library = new File(context.getApplicationInfo().nativeLibraryDir,
-                    "libcve98260.so");
-            if (!library.isFile()) {
-                return response(false, "The packaged CVE diagnostic library is missing.",
-                        library.getAbsolutePath()).toString();
+            File library = null;
+            if (!b.shark) {
+                library = new File(context.getApplicationInfo().nativeLibraryDir,
+                        "libcve98260.so");
+                if (!library.isFile()) {
+                    return response(false, "The packaged CVE diagnostic library is missing.",
+                            library.getAbsolutePath()).toString();
+                }
             }
 
             CommandResult mkdir = run(10, null,
-                    "umask 077; mkdir -p " + quote(WORK) + "; chmod 700 " + quote(WORK));
+                    "umask 077; mkdir -p " + quote(b.work) + "; chmod 700 " + quote(b.work));
             if (mkdir.exitCode != 0) {
                 return response(false, "Could not create the Shizuku staging directory.",
                         mkdir.output).toString();
             }
 
-            try (InputStream input = context.getAssets().open("cve98260")) {
-                stage(input, LAUNCHER, "700");
+            try (InputStream input = context.getAssets().open(
+                    b.shark ? "shark61269" : "cve98260")) {
+                stage(input, b.launcher, "700");
             }
-            try (InputStream input = new FileInputStream(library)) {
-                stage(input, LIBRARY, "600");
+            if (!b.shark) {
+                try (InputStream input = new FileInputStream(library)) {
+                    stage(input, b.library, "600");
+                }
             }
 
-            String command = "cd " + quote(WORK)
-                    + " && CVE_SO=" + quote(LIBRARY)
-                    + " " + quote(LAUNCHER) + " --check";
+            String command = b.shark
+                    ? "cd " + quote(b.work) + " && " + quote(b.launcher) + " probe"
+                    : "cd " + quote(b.work) + " && CVE_SO=" + quote(b.library)
+                            + " " + quote(b.launcher) + " --check";
             CommandResult check = run(45, null, command);
-            boolean matched = check.output.contains("profile match:")
-                    && check.output.contains("--check: would proceed");
+            boolean matched = b.shark
+                    ? check.output.contains("PROFILE_61269 site=0xffffffc08035783c")
+                            && check.output.contains("PROBE_OK")
+                    : check.output.contains("profile match:")
+                            && check.output.contains("--check: would proceed");
             return response(matched,
-                    matched ? "CVE-2026-98260 profile and runtime prerequisites matched."
-                            : "CVE-2026-98260 precheck did not approve this runtime.",
+                    matched ? b.displayName + " profile and runtime prerequisites matched."
+                            : b.displayName + " precheck did not approve this runtime.",
                     check.output)
                     .put("profileMatched", matched)
                     .put("exitCode", check.exitCode)
                     .toString();
         } catch (Throwable error) {
-            return failure("CVE-2026-98260 precheck failed", error);
+            return failure("Exploit precheck failed", error);
         }
     }
 

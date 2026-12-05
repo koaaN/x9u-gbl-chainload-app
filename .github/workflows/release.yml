@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag matching app version, for example v0.3.4"
+        description: "Release tag matching app version, for example v0.4.2"
         required: true
         type: string
 

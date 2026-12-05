@@ -27,7 +27,8 @@ exploit and preload builder is available at
 2. After the user types `FLASH`, install the GBL chainload payloads:
    - `abl.img` to `abl_a` and `abl_b`;
    - on 6.12.58, `installed-mode2.efi` to `efisp`;
-   - on 6.12.69, `CPH2841_17.0.0.101-mode2-fb.efi` to `efisp`.
+   - on either supported 6.12.69 release,
+     `CPH2841_17.0.0.101-mode2-fb.efi` to `efisp`.
 3. After all three writes pass read-back verification, reboot to recovery /
    fastbootd and manually format data in Recovery.
 
@@ -44,7 +45,7 @@ can make it unbootable. The native backend repeats the project-ID and kernel
 checks before root and flash operations; the disabled UI buttons are not the
 only guard.
 
-## Shizuku setup for kernel 6.12.69
+## Shizuku setup for kernels 6.12.69
 
 The 6.12.69 backend requires
 [Shizuku](https://shizuku.rikka.app/guide/setup/) because the exploit must
@@ -59,8 +60,9 @@ preload backend.
      **Disable system optimisation**.
 4. Start Shizuku using either wireless debugging or a computer with ADB.
 5. Open this app and grant its Shizuku permission when requested.
-6. In **Settings**, optionally run the read-only CVE-2026-98260 profile
-   precheck before enabling temporary root.
+6. In **Settings**, run the read-only exact-profile precheck before enabling
+   temporary root. On the `g5fd396...` release this uses Shark-en's `probe`
+   path, which stops before the UAF/reclaim/write stages.
 
 If Shizuku reports **The permission of adb is limited**, the ColorOS option
 in step 3 is still blocking it. A running Shizuku process is not sufficient
@@ -85,6 +87,17 @@ The restricted broker obtained uid 0, wrote `abl.img` to both `abl_a` and
 written bytes back successfully. The run finished with `FLASH_VERIFY_OK` and
 `INSTALL_VERIFY_OK`. This validation does not make flashing risk-free or
 extend support to a different kernel build.
+
+Version 0.4.2 also completed the temporary-root handoff to the restricted app
+broker on ColorOS 17.0.1.200 with kernel:
+
+```text
+6.12.69-android16-6-g5fd39602326e-ab16372235-4k
+```
+
+This verifies the exact upstream Shark-en runner and app-broker integration on
+the target device. It does not by itself claim that the partition-flashing
+stage was exercised on this firmware.
 
 ## Unlock the bootloader through GBL
 
@@ -130,6 +143,16 @@ The supported project IDs are:
 25211
 ```
 
+The newly supported firmware target is:
+
+| ColorOS version | Exact kernel release | Temporary-root backend |
+|---|---|---|
+| 17.0.1.200 | `6.12.69-android16-6-g5fd39602326e-ab16372235-4k` | Pinned Shark-en runner with restricted app-broker handoff |
+
+Both the ColorOS version and kernel release are shown in the app, while the
+kernel release and supported project ID remain the hard compatibility gates.
+An unknown kernel is never passed to this backend.
+
 The project ID is the compatibility gate and is read from the standard OPlus
 boot properties, beginning with `ro.boot.prjname`. The reported Android model
 is informational and is not paired with a project ID because firmware can
@@ -156,8 +179,32 @@ hands uid 0 to a restricted broker. The normal install, uninstall, read-back
 verification, and reboot controls then use that broker. A held timer failure
 is marked for the current boot and blocks retries until the phone is rebooted.
 
+For ColorOS 17.0.1.200, the app selects the pinned upstream
+[Shark-en](https://github.com/kpgc10kai/Shark-en) backend only for:
+
+```text
+6.12.69-android16-6-g5fd39602326e-ab16372235-4k
+```
+
+Version 0.4.2 runs the exact prebuilt Rust/NDK runner shipped by that pinned
+Shark-en revision, including its original internal re-exec and allocator
+timing. The app invokes only its read-only `probe` and `__plant --auto` paths.
+At the point where Shark would normally call `ksud late-load`, a root-only shim
+redirects the handoff to this app's fixed broker instead. No KernelSU module is
+loaded. The broker repeats the project-ID and exact-kernel checks and exposes
+only ping, install, uninstall, verified reboot, and stop operations. The two
+older root backends remain independently selected by their original exact
+kernel strings.
+
+The supplied ColorOS 17.0.1.200 `boot.img` was validated before adding the
+profile. Its SHA-256 is
+`6d43217a9485d9dc7cba9a3b8dbda5327b03435ae3ef257ff39c44542b633e2e`;
+the extracted ARM64 kernel SHA-256 is
+`8a42827cc541b10c3c7f3e6774193ed9bed6a905e1bea4bae6f760c43c29bfc5`,
+matching Shark-en's documented kernel exactly.
+
 The original 6.12.58 preload backend is unchanged. CVE-2026-98260 is never
-attempted on it, and neither backend runs for an unknown kernel. The project
+attempted on it, and no backend runs for an unknown kernel. The project
 ID and exact-release checks are repeated inside the 6.12.69 root broker before
 any partition operation.
 
@@ -166,23 +213,28 @@ any partition operation.
 | File | SHA-256 |
 |---|---|
 | `libx9upreload.so` | `32ac2f03f56955c41032157aa53f23590c3f6a1595fccc025ad991322e07f7f6` |
+| `shark61269` (pinned upstream `g5fd396...` runner) | `f7a621fcf204e4ca0184b1b8328e4ed424016138c3fcd27d2bae9e84e9a8dc3c` |
 | `abl.img` | `4ad7f1db0c92f0a358e28bf18170a20533011299827d8d9a25cffd2218f1415d` |
 | `installed-mode2.efi` | `35560f8e6fd706a3768f26f692467491c90425881a8d80bf237341215c04cac5` |
-| `CPH2841_17.0.0.101-mode2-fb.efi` (6.12.69 only) | `7e696c2af4da1327d8fab4f1b72a4a1e11a9e1983d0c9342909f1639e6b6adc2` |
+| `CPH2841_17.0.0.101-mode2-fb.efi` (supported 6.12.69 releases) | `7e696c2af4da1327d8fab4f1b72a4a1e11a9e1983d0c9342909f1639e6b6adc2` |
 | `efisp.img` (3 MiB, all zero) | `bbd05cf6097ac9b1f89ea29d2542c1b7b67ee46848393895f5a9e43fa1f621e5` |
 
 ## Build and install
 
-A complete JDK 17 with `javac`, Android SDK 36, Android NDK r29, and Git are
+A complete JDK 21 with `javac`, Android SDK 36, Android NDK r29, and Git are
 required. The build pins the MIT-licensed native CVE reference at commit
-`11c7c82000205db8b2a29f79ee297f124484f2bb` and applies the local exact-kernel
-profile before compiling it.
+`11c7c82000205db8b2a29f79ee297f124484f2bb` for the existing `g242...`
+backend. It separately pins GPL-3.0 Shark-en commit
+`da3b29111f80717c3b8b45c79a94dcabcbdf3d5a` for the `g5fd396...` backend,
+verifies and packages that revision's upstream prebuilt runner byte-for-byte,
+and includes the upstream GPL-3.0 license in the APK. The restricted broker
+handoff is implemented by the app-owned shim and scripts.
 
 ```sh
 ANDROID_SDK_ROOT=/tmp/android-sdk \
 ANDROID_NDK_HOME=/path/to/android-ndk-r29 \
 ./build-app.sh
-adb install -r dist/x9u-root-flasher-v0.3.4.apk
+adb install -r dist/x9u-root-flasher-v0.4.2.apk
 ```
 
 The current local release build uses the Android debug signing key so it is
@@ -192,7 +244,7 @@ public distribution.
 ## Automated releases
 
 `.github/workflows/release.yml` builds and publishes an APK whenever a tag
-matching the app version is pushed, such as `v0.3.4`. It can also be run
+matching the app version is pushed, such as `v0.4.2`. It can also be run
 manually with the same tag. The workflow checks the APK checksum, uploads a
 workflow artifact, and creates or updates the corresponding GitHub Release.
 

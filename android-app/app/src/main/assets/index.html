@@ -98,10 +98,10 @@ html.light{--bg:#f3f5fa;--top:#ffffff;--card:#ffffff;--card2:#f0f3f9;--line:#d9d
 <section id="settingsScreen" class="screen hidden">
   <section class="card warning">
     <div class="eyebrow">KERNEL RESEARCH</div>
-    <div class="title">CVE-2026-98260 precheck</div>
-    <p>This read-only check runs as Android's shell user through Shizuku. It validates the exact 6.12.69 profile and tracefs prerequisites; it does not trigger the UAF, obtain root, or enable flashing.</p>
+    <div id="precheckTitle" class="title">CVE-2026-98260 precheck</div>
+    <p>This read-only check runs as Android's shell user through Shizuku. It validates the selected exact 6.12.69 profile and runtime prerequisites; it does not trigger the UAF, obtain root, or enable flashing.</p>
     <div class="about-list">
-      <div class="about-row"><small>PROFILE</small><strong>6.12.69-android16-6-g242e1a07f878-ab15865446-4k</strong></div>
+      <div class="about-row"><small>PROFILE</small><strong id="precheckProfile">Exact supported 6.12.69 release required</strong></div>
       <div class="about-row"><small>SHIZUKU</small><strong id="shizukuState">Checking…</strong></div>
     </div>
     <button id="shizukuButton" class="button" onclick="requestShizuku()">Grant Shizuku permission</button>
@@ -121,11 +121,12 @@ html.light{--bg:#f3f5fa;--top:#ffffff;--card:#ffffff;--card2:#f0f3f9;--line:#d9d
     <div class="title">X9 Ultra GBL Chainload</div>
     <p class="about-note">Two-step temporary-root and GBL-chainload installer. It does not unlock the Android bootloader or format user data.</p>
     <div class="about-list">
-      <div class="about-row"><small>VERSION</small><strong>0.3.4</strong></div>
+      <div class="about-row"><small>VERSION</small><strong>0.4.1</strong></div>
       <div class="about-row"><small>SUPPORTED PROJECT IDS</small><strong>25021 · 25022 · 25211</strong></div>
       <div class="about-row"><small>KNOWN MODEL LABELS</small><strong>PMA110 · PMA120 · CPH2841<br><span style="color:var(--muted);font-size:11px">Informational only; firmware may change the model label.</span></strong></div>
       <div class="about-row"><small>KERNEL TARGET</small><strong>6.12.58-android16-6-g7704a1ae279b-ab15213644-4k</strong></div>
       <div class="about-row"><small>SECOND ROOT BACKEND</small><strong>6.12.69-android16-6-g242e1a07f878-ab15865446-4k<br><span style="color:var(--muted);font-size:11px">CVE-2026-98260 via Shizuku; exact-release match only.</span></strong></div>
+      <div class="about-row"><small>THIRD ROOT BACKEND · COLOROS 17.0.1.200</small><strong>6.12.69-android16-6-g5fd39602326e-ab16372235-4k<br><span style="color:var(--muted);font-size:11px">Restricted Shark-en CVE-2026-98260 via Shizuku; exact-release match only.</span></strong></div>
     </div>
   </section>
   <section class="card">
@@ -178,8 +179,8 @@ function done(id,on){const e=byId(id);e.classList.toggle('done',on);e.querySelec
 function updateButtons(){const compatible=device.supported&&device.kernelCompatible;byId('flashButton').disabled=!rootReady||!compatible||flashDone||uninstallDone;byId('rootButton').disabled=rootReady||!compatible||uninstallDone;byId('rootButton').textContent=uninstallDone?'Uninstall pending reboot':(rootReady?'Temporary root available':(flashDone?'Enable root for reboot':'Enable temporary root'));byId('installRebootButton').disabled=!rootReady||!compatible||!flashDone;done('rootStep',compatible&&(rootReady||flashDone));done('flashStep',flashDone);byId('nextCard').classList.toggle('show',flashDone);byId('uninstallRootButton').disabled=rootReady||!compatible;byId('uninstallRootButton').textContent=rootReady?'Temporary root available':(uninstallDone?'Enable root for reboot':'Enable temporary root');byId('uninstallButton').disabled=!rootReady||!compatible||uninstallDone;byId('rebootButton').disabled=!rootReady||!compatible||!uninstallDone;done('uninstallRootStep',compatible&&(rootReady||uninstallDone));done('uninstallFlashStep',uninstallDone);byId('recoveryCard').classList.toggle('show',uninstallDone)}
 function setStatus(result){rootReady=!!result.root&&device.supported&&device.kernelCompatible;if(result.installReady){flashDone=true;uninstallDone=false;localStorage.setItem('x9uFlashDone','1');localStorage.removeItem('x9uUninstallDone')}if(result.uninstallReady){uninstallDone=true;flashDone=false;localStorage.setItem('x9uUninstallDone','1');localStorage.removeItem('x9uFlashDone')}updateButtons()}
 function runRootBackend(target){busy(true,'Running temporary-root chain…');X9U.enableRoot(callback(r=>{busy(false);appendLog('Temporary root',r,target);rootReady=!!r.root;updateButtons()}))}
-function enableRoot(target='log'){if(device.cve98260Compatible){const s=parse(X9U.shizukuStatus());if(!s.running){appendLog('Temporary root',{message:'Shizuku is not running. Start Shizuku and try again.'},target);return}if(!s.granted){X9U.requestShizuku(callback(r=>{setShizuku(r);if(r.granted)runRootBackend(target);else appendLog('Shizuku permission',r,target)}));return}}runRootBackend(target)}
-function setShizuku(result){byId('shizukuState').textContent=result.running?(result.granted?'Running · permission granted':'Running · permission required'):'Not running';byId('shizukuState').style.color=result.granted?'var(--green)':'var(--amber)';byId('shizukuButton').disabled=!!result.granted;byId('cveCheckButton').disabled=!result.granted||!device.cve98260Compatible}
+function enableRoot(target='log'){if(device.shizukuCompatible){const s=parse(X9U.shizukuStatus());if(!s.running){appendLog('Temporary root',{message:'Shizuku is not running. Start Shizuku and try again.'},target);return}if(!s.granted){X9U.requestShizuku(callback(r=>{setShizuku(r);if(r.granted)runRootBackend(target);else appendLog('Shizuku permission',r,target)}));return}}runRootBackend(target)}
+function setShizuku(result){byId('shizukuState').textContent=result.running?(result.granted?'Running · permission granted':'Running · permission required'):'Not running';byId('shizukuState').style.color=result.granted?'var(--green)':'var(--amber)';byId('shizukuButton').disabled=!!result.granted;byId('cveCheckButton').disabled=!result.granted||!device.shizukuCompatible}
 function requestShizuku(){X9U.requestShizuku(callback(r=>{setShizuku(r);appendLog('Shizuku permission',r,'cveLog')}))}
 function checkCve98260(){busy(true,'Running CVE-2026-98260 precheck…');X9U.checkCve98260(callback(r=>{busy(false);appendLog('CVE-2026-98260 precheck',r,'cveLog')}))}
 function openFlashDialog(){byId('phrase').value='';validatePhrase();byId('flashDialog').classList.add('show')}
@@ -200,8 +201,9 @@ const initialLight=localStorage.getItem('x9uLightMode')==='1';byId('lightMode').
 
 const device=parse(X9U.deviceInfo());
 byId('model').textContent=device.model||'Unknown';byId('project').textContent=device.projectId||'Unknown';byId('firmware').textContent=device.firmware||'Unknown';byId('kernel').textContent=device.kernel||'Unknown';
-if(device.cve98260Compatible){byId('rootBackendText').textContent='Run CVE-2026-98260 through Shizuku and verify uid=0';byId('uninstallRootBackendText').textContent='Run CVE-2026-98260 through Shizuku and verify uid=0'}else{byId('rootBackendText').textContent='Run the existing preload backend and verify uid=0';byId('uninstallRootBackendText').textContent='Run the existing preload backend and verify uid=0'}
-byId('efiPayloadName').textContent=device.cve98260Compatible?'CPH2841_17.0.0.101-mode2-fb.efi':'installed-mode2.efi';
+if(device.shark61269Compatible){byId('rootBackendText').textContent='Run the restricted Shark-en backend through Shizuku and verify uid=0';byId('uninstallRootBackendText').textContent='Run the restricted Shark-en backend through Shizuku and verify uid=0';byId('precheckTitle').textContent='Shark-en CVE-2026-98260 precheck'}else if(device.cve98260Compatible){byId('rootBackendText').textContent='Run CVE-2026-98260 through Shizuku and verify uid=0';byId('uninstallRootBackendText').textContent='Run CVE-2026-98260 through Shizuku and verify uid=0'}else{byId('rootBackendText').textContent='Run the existing preload backend and verify uid=0';byId('uninstallRootBackendText').textContent='Run the existing preload backend and verify uid=0'}
+byId('precheckProfile').textContent=device.shizukuCompatible?(device.kernel||'Unknown'):'No Shizuku profile selected for this kernel';
+byId('efiPayloadName').textContent=device.shizukuCompatible?'CPH2841_17.0.0.101-mode2-fb.efi':'installed-mode2.efi';
 byId('modelDetail').classList.add(device.supported?'good':'bad');byId('projectDetail').classList.add(device.supported?'good':'bad');byId('kernelDetail').classList.add(device.kernelCompatible?'good':'bad');
 byId('headState').textContent=device.supported?(device.kernelCompatible?'X9 Ultra · compatible kernel':'Kernel mismatch'):'Unsupported target';byId('headState').classList.add(device.supported&&device.kernelCompatible?'good':'bad');
 updateButtons();

@@ -132,7 +132,7 @@ public final class MainActivity extends Activity {
         @JavascriptInterface
         public void checkCve98260(String callback) {
             worker.execute(() -> deliver(callback,
-                    ShizukuOps.checkCve98260(MainActivity.this)));
+                    ShizukuOps.checkExploit(MainActivity.this)));
         }
 
         @JavascriptInterface

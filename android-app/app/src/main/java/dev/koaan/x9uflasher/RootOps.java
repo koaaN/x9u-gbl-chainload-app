@@ -24,6 +24,8 @@ final class RootOps {
             "6.12.58-android16-6-g7704a1ae279b-ab15213644-4k";
     private static final String CVE_98260_KERNEL =
             "6.12.69-android16-6-g242e1a07f878-ab15865446-4k";
+    private static final String SHARK_61269_KERNEL =
+            "6.12.69-android16-6-g5fd39602326e-ab16372235-4k";
 
     private static final String BROKER_ASSET = "x9u-root-broker.sh";
     private static final String BROKER_SCRIPT = ".x9u_root_broker.sh";
@@ -167,12 +169,18 @@ final class RootOps {
                 || CPH2841_PROJECT_ID.equals(normalizedProject);
     }
 
-    private static boolean cve98260Kernel() {
-        return CVE_98260_KERNEL.equals(kernel());
+    static boolean sharkKernel() {
+        return SHARK_61269_KERNEL.equals(kernel());
+    }
+
+    private static boolean shizukuKernel() {
+        String release = kernel();
+        return CVE_98260_KERNEL.equals(release) || SHARK_61269_KERNEL.equals(release);
     }
 
     private static boolean supportedKernel(String release) {
-        return EXPECTED_KERNEL.equals(release) || CVE_98260_KERNEL.equals(release);
+        return EXPECTED_KERNEL.equals(release) || CVE_98260_KERNEL.equals(release)
+                || SHARK_61269_KERNEL.equals(release);
     }
 
     private static String compatibilityProblem() {
@@ -208,6 +216,9 @@ final class RootOps {
                     .put("flashCompatible",
                             supportedProject(project) && supportedKernel(release))
                     .put("cve98260Compatible", CVE_98260_KERNEL.equals(release))
+                    .put("shark61269Compatible", SHARK_61269_KERNEL.equals(release))
+                    .put("shizukuCompatible", CVE_98260_KERNEL.equals(release)
+                            || SHARK_61269_KERNEL.equals(release))
                     .put("preloadPresent", preload.isFile())
                     .toString();
         } catch (Throwable error) {
@@ -256,7 +267,7 @@ final class RootOps {
 
     private static synchronized BrokerResult brokerCommand(
             Context context, String operation, long timeoutMs) throws Exception {
-        if (cve98260Kernel()) {
+        if (shizukuKernel()) {
             return ShizukuOps.brokerCommand(operation, timeoutMs);
         }
         File home = context.getFilesDir();
@@ -314,7 +325,7 @@ final class RootOps {
     }
 
     private static boolean uninstallReady(Context context) {
-        if (cve98260Kernel()) return ShizukuOps.uninstallReady();
+        if (shizukuKernel()) return ShizukuOps.uninstallReady();
         File marker = new File(context.getFilesDir(), UNINSTALL_READY);
         try {
             return marker.isFile() && "UNINSTALL_VERIFY_OK".equals(readText(marker).trim());
@@ -324,7 +335,7 @@ final class RootOps {
     }
 
     private static boolean installReady(Context context) {
-        if (cve98260Kernel()) return ShizukuOps.installReady();
+        if (shizukuKernel()) return ShizukuOps.installReady();
         File marker = new File(context.getFilesDir(), INSTALL_READY);
         try {
             return marker.isFile() && "INSTALL_VERIFY_OK".equals(readText(marker).trim());
@@ -337,7 +348,8 @@ final class RootOps {
         try {
             File preload = preloadFile(context);
             String preloadHash = preload.isFile() ? sha256(preload) : "missing";
-            boolean cveBackend = cve98260Kernel();
+            boolean cveBackend = shizukuKernel();
+            boolean sharkBackend = sharkKernel();
             return new JSONObject()
                     .put("ok", true)
                     .put("root", rootAvailable(context))
@@ -345,7 +357,8 @@ final class RootOps {
                     .put("uninstallReady", uninstallReady(context))
                     .put("preloadOk", cveBackend || PRELOAD_SHA256.equals(preloadHash))
                     .put("preloadHash", preloadHash)
-                    .put("backend", cveBackend ? "cve-2026-98260" : "preload")
+                    .put("backend", sharkBackend ? "shark-en-cve-2026-98260"
+                            : cveBackend ? "cve-2026-98260" : "preload")
                     .put("ablHash", ABL_SHA256)
                     .put("efiHash", EFI_SHA256)
                     .put("cveEfiHash", CVE_EFI_SHA256)
@@ -364,7 +377,7 @@ final class RootOps {
                         .put("root", false).toString();
             }
 
-            if (cve98260Kernel()) {
+            if (shizukuKernel()) {
                 return ShizukuOps.enableRoot(context);
             }
 
@@ -471,7 +484,7 @@ final class RootOps {
             }
             brokerConfirmed = true;
 
-            if (cve98260Kernel()) {
+            if (shizukuKernel()) {
                 ShizukuOps.stagePayload(context, "abl.img", ABL_SHA256);
                 ShizukuOps.stagePayload(context, CVE_EFI_ASSET, CVE_EFI_SHA256);
             } else {
@@ -533,7 +546,7 @@ final class RootOps {
             }
             brokerConfirmed = true;
 
-            if (cve98260Kernel()) {
+            if (shizukuKernel()) {
                 ShizukuOps.stagePayload(context, "efisp.img", EMPTY_EFISP_SHA256);
             } else {
                 extractAsset(context, "efisp.img", EMPTY_EFISP_SHA256);

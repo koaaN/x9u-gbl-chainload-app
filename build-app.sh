@@ -12,6 +12,7 @@ fi
 artifact="x9u-root-flasher-v${version_name}.apk"
 
 "$project_dir/build-cve98260.sh"
+"$project_dir/build-shark61269.sh"
 
 ANDROID_HOME="$sdk_root" \
   "$project_dir/android-app/gradlew" -p "$project_dir/android-app" :app:assembleRelease

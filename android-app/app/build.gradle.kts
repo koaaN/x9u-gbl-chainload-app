@@ -12,8 +12,8 @@ android {
         applicationId = "dev.koaan.x9uflasher"
         minSdk = 29
         targetSdk = 36
-        versionCode = 304
-        versionName = "0.3.4"
+        versionCode = 402
+        versionName = "0.4.2"
     }
 
     packaging {
